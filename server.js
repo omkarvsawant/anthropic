@@ -8,8 +8,7 @@ app.use(express.json());
 // (Deliberately no persistence layer for this demo -- keep it simple.)
 const transactions = [];
 
-// Idempotency store: maps Idempotency-Key -> { status, body } of the first
-// response sent for that key.  Prevents duplicate charges on client retries.
+// Idempotency store: maps Idempotency-Key → { status, body } of the first response.
 const idempotencyStore = new Map();
 
 /**
@@ -17,9 +16,10 @@ const idempotencyStore = new Map();
  *
  * Charges an account for a payment.
  *
- * Requires an `Idempotency-Key` header (a client-generated unique string,
- * e.g. a UUID).  Retrying with the same key replays the original response
- * without creating a second transaction.
+ * Clients MUST supply an `Idempotency-Key` header (a unique string per
+ * logical payment attempt, e.g. a UUID). If the server has already
+ * processed a request with that key it returns the original response
+ * without creating a second transaction, making retries safe.
  */
 app.post('/transactions', (req, res) => {
   const idempotencyKey = req.headers['idempotency-key'];
@@ -27,7 +27,7 @@ app.post('/transactions', (req, res) => {
     return res.status(400).json({ error: 'Idempotency-Key header is required' });
   }
 
-  // Replay cached response for duplicate requests (client retries).
+  // Return the cached response for any retry with the same key.
   if (idempotencyStore.has(idempotencyKey)) {
     const cached = idempotencyStore.get(idempotencyKey);
     return res.status(cached.status).json(cached.body);
@@ -49,9 +49,8 @@ app.post('/transactions', (req, res) => {
 
   transactions.push(transaction);
 
-  const responseBody = transaction;
-  idempotencyStore.set(idempotencyKey, { status: 201, body: responseBody });
-  return res.status(201).json(responseBody);
+  idempotencyStore.set(idempotencyKey, { status: 201, body: transaction });
+  return res.status(201).json(transaction);
 });
 
 app.get('/transactions', (_req, res) => {
