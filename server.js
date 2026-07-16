@@ -8,18 +8,31 @@ app.use(express.json());
 // (Deliberately no persistence layer for this demo -- keep it simple.)
 const transactions = [];
 
+// Idempotency store: maps Idempotency-Key -> { status, body } of the first
+// response sent for that key.  Prevents duplicate charges on client retries.
+const idempotencyStore = new Map();
+
 /**
  * POST /transactions
  *
  * Charges an account for a payment.
  *
- * KNOWN ISSUE (intentional, for demo purposes):
- * There is no idempotency-key handling here. If a client retries this
- * request after a network timeout (a very common real-world scenario
- * in payment processing), the same payment gets recorded twice --
- * a duplicate charge.
+ * Requires an `Idempotency-Key` header (a client-generated unique string,
+ * e.g. a UUID).  Retrying with the same key replays the original response
+ * without creating a second transaction.
  */
 app.post('/transactions', (req, res) => {
+  const idempotencyKey = req.headers['idempotency-key'];
+  if (!idempotencyKey) {
+    return res.status(400).json({ error: 'Idempotency-Key header is required' });
+  }
+
+  // Replay cached response for duplicate requests (client retries).
+  if (idempotencyStore.has(idempotencyKey)) {
+    const cached = idempotencyStore.get(idempotencyKey);
+    return res.status(cached.status).json(cached.body);
+  }
+
   const { accountId, amount, merchant } = req.body || {};
 
   if (!accountId || !amount || !merchant) {
@@ -35,7 +48,10 @@ app.post('/transactions', (req, res) => {
   };
 
   transactions.push(transaction);
-  return res.status(201).json(transaction);
+
+  const responseBody = transaction;
+  idempotencyStore.set(idempotencyKey, { status: 201, body: responseBody });
+  return res.status(201).json(responseBody);
 });
 
 app.get('/transactions', (_req, res) => {
@@ -46,6 +62,7 @@ app.get('/transactions', (_req, res) => {
 // between runs so you can re-run the "before" demo repeatedly.
 app.post('/__reset', (_req, res) => {
   transactions.length = 0;
+  idempotencyStore.clear();
   res.status(204).send();
 });
 
