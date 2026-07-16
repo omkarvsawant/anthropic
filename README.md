@@ -1,55 +1,41 @@
-# PayStream Demo — Setup & Run Instructions (5-step flow)
+# PayStream Demo — Setup & Run Instructions
 
-## One-time setup (before the demo, not live)
+See the main prep guide for the full script. Quick reference:
+
+## First-time setup
 ```bash
 npm install
-git init
-git add .
-git commit -m "initial: payments service with known duplicate-charge issue"
-git branch -M main
-git remote add origin <YOUR-GITHUB-REPO-URL>
-git push -u origin main
 ```
-This puts the *buggy* version on GitHub first, so the live push during the demo shows a real,
-visible diff landing in your repo.
 
-## Live demo — 5 steps, mapped to prompts
+## Prove the bug exists ("before")
+Terminal 1:
+```bash
+npm start
+```
+Terminal 2:
+```bash
+./demo-before.sh
+```
+You should see the ledger contain TWO transactions for the same accountId/amount/merchant —
+that's the duplicate charge.
 
-**Step 1 — Understand the code**
+## Fix it live with Claude Code ("after")
+In the repo root:
 ```bash
 claude
 ```
+Then paste:
 ```
-Explain how this payments service works, in particular how POST /transactions processes and
-records a payment.
+Add idempotency-key handling to POST /transactions per our CLAUDE.md standards so retried
+requests can't double-charge. Generate a test for the retry scenario. Check the diff against
+our PCI-DSS logging rule before finishing.
 ```
+Approve the plan when Claude Code proposes one.
 
-**Step 2 — Identify the duplicate-charge issue**
-```
-I sent the same POST /transactions request twice (simulating a client retry after a timeout)
-and got two separate transaction records back. Diagnose why, referencing the relevant code.
-```
-(Optional, stronger: run `./demo-before.sh` first in a second terminal and paste its output into
-the prompt above as evidence — this makes the diagnosis evidence-grounded, not just a code read.)
-
-**Step 3 — Fix it**
-```
-Propose a fix using idempotency-key handling, per our CLAUDE.md standards, then implement it and
-add a test for the retry scenario.
-```
-Approve the plan when it's proposed.
-
-**Step 4 — Push to GitHub**
-```
-Commit this change with a clear message and push it to origin/main.
-```
-Claude Code will pause and ask for approval before the `git push` — this is the `.claude/settings.json`
-`ask` rule in this repo. Approve it, and narrate why: nothing leaves your machine without a human
-sign-off, which is exactly the control a bank or fintech's change-management process would require.
-
-**Step 5 — Prove the fix locally**
+## Prove the fix ("after")
 ```bash
 npm test
-./demo-before.sh
 ```
-The ledger should now show only ONE transaction even though the same request was sent twice.
+Re-run `./demo-before.sh` again — the ledger should now show only ONE transaction even though
+the request was sent twice, and Claude Code should have returned the same transaction/idempotency
+response the second time instead of creating a new one.
