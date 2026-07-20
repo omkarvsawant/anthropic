@@ -1,8 +1,10 @@
 const request = require('supertest');
-const app = require('./server');
 
-beforeEach(async () => {
-  await request(app).post('/__reset');
+let app;
+
+beforeEach(() => {
+  jest.resetModules();
+  app = require('./server');
 });
 
 describe('POST /transactions idempotency', () => {
